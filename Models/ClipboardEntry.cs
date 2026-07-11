@@ -3,6 +3,9 @@ using System.IO;
 using System.Text.Json.Serialization;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using Color = System.Windows.Media.Color;
+using Brush = System.Windows.Media.Brush;
+using ColorConverter = System.Windows.Media.ColorConverter;
 
 namespace ClipboardApp.Models;
 
@@ -32,6 +35,50 @@ public class ClipboardEntry : INotifyPropertyChanged
     public string? ContentHash { get; set; }
 
     public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
+
+    private string? _tagName;
+    /// <summary>Optional label for this item; also matched when searching.</summary>
+    public string? TagName
+    {
+        get => _tagName;
+        set { _tagName = value; OnChanged(nameof(TagName)); OnChanged(nameof(HasTag)); OnChanged(nameof(TagDisplay)); }
+    }
+
+    private string? _tagColor;
+    /// <summary>Tag color as #RRGGBB.</summary>
+    public string? TagColor
+    {
+        get => _tagColor;
+        set { _tagColor = value; OnChanged(nameof(TagColor)); OnChanged(nameof(TagBrush)); }
+    }
+
+    [JsonIgnore]
+    public bool HasTag => !string.IsNullOrWhiteSpace(TagName);
+
+    [JsonIgnore]
+    public string TagDisplay => TagName ?? string.Empty;
+
+    [JsonIgnore]
+    public Brush TagBrush
+    {
+        get
+        {
+            try
+            {
+                var c = (Color)ColorConverter.ConvertFromString(
+                    string.IsNullOrWhiteSpace(TagColor) ? "#4F5BD5" : TagColor);
+                var b = new SolidColorBrush(c);
+                b.Freeze();
+                return b;
+            }
+            catch
+            {
+                var b = new SolidColorBrush(Colors.Gray);
+                b.Freeze();
+                return b;
+            }
+        }
+    }
 
     private bool _isPinned;
     public bool IsPinned

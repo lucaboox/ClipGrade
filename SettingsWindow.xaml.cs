@@ -607,6 +607,18 @@ public partial class SettingsWindow : Window
         e.Handled = true;
     }
 
+    private void OnClipTag(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        if ((sender as FrameworkElement)?.DataContext is not ClipboardEntry entry) return;
+        var result = TagPicker.Pick(this, entry.TagName, entry.TagColor);
+        if (result.HasValue)
+        {
+            _store.SetTag(entry, result.Value.name, result.Value.color);
+            _clipView.Refresh();
+        }
+    }
+
     // ---- Clipboard search + tabs ----
     private bool ClipFilter(object obj)
     {
@@ -619,6 +631,8 @@ public partial class SettingsWindow : Window
         var q = ClipSearchBox.Text?.Trim();
         if (!string.IsNullOrEmpty(q))
         {
+            if (!string.IsNullOrEmpty(e.TagName) && e.TagName.Contains(q, StringComparison.OrdinalIgnoreCase))
+                return true;
             if (e.Kind == EntryKind.Text)
                 return (e.Text ?? string.Empty).Contains(q, StringComparison.OrdinalIgnoreCase);
             return "image picture photo".Contains(q, StringComparison.OrdinalIgnoreCase);

@@ -37,6 +37,7 @@ public partial class MainWindow : Window
     private bool _contextMenuOpen;                // true while a row's right-click menu is open
     private DateTime _ctxClosedAt;                // when the last context menu closed (for toggle)
     private System.Windows.Controls.ContextMenu? _openContextMenu; // the currently open row menu
+    private bool _modalOpen;                      // true while a modal dialog (e.g. tag) is open over the popup
 
     public MainWindow(ClipboardStore store, AppSettings settings)
     {
@@ -466,6 +467,8 @@ public partial class MainWindow : Window
         var q = SearchBox.Text?.Trim();
         if (!string.IsNullOrEmpty(q))
         {
+            if (!string.IsNullOrEmpty(e.TagName) && e.TagName.Contains(q, StringComparison.OrdinalIgnoreCase))
+                return true;
             if (e.Kind == EntryKind.Text)
                 return (e.Text ?? string.Empty).Contains(q, StringComparison.OrdinalIgnoreCase);
             return "image picture photo".Contains(q, StringComparison.OrdinalIgnoreCase);
@@ -589,6 +592,29 @@ public partial class MainWindow : Window
         e.Handled = true;
     }
 
+    private void OnMenuTag(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is not ClipboardEntry entry) return;
+        e.Handled = true;
+
+        // Suspend the popup's global hooks so keystrokes/clicks go to the dialog
+        // instead of the popup, and the dialog doesn't dismiss the popup.
+        _modalOpen = true;
+        try
+        {
+            var result = TagPicker.Pick(this, entry.TagName, entry.TagColor);
+            if (result.HasValue)
+            {
+                _store.SetTag(entry, result.Value.name, result.Value.color);
+                _view.Refresh();
+            }
+        }
+        finally
+        {
+            _modalOpen = false;
+        }
+    }
+
     // ------------------------------------------------------------------
     //  Global hook handlers (the popup has no keyboard focus of its own)
     // ------------------------------------------------------------------
@@ -618,7 +644,7 @@ public partial class MainWindow : Window
     private bool OnHookKeyDown(int vk)
     {
         if (!IsVisible) return false;
-        if (_contextMenuOpen) return false; // let the right-click menu handle keys
+        if (_contextMenuOpen || _modalOpen) return false; // let the menu / dialog handle keys
 
         switch (vk)
         {
@@ -650,7 +676,7 @@ public partial class MainWindow : Window
 
     private void OnHookMouseDown(int x, int y)
     {
-        if (!IsVisible) return;
+        if (!IsVisible || _modalOpen) return;
 
         // A click on the open right-click menu must not close the popup; any
         // other click outside the popup should.

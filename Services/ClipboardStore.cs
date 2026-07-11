@@ -106,6 +106,22 @@ public class ClipboardStore
         TrimAndSave();
     }
 
+    /// <summary>Sets (or clears, when name is empty) an item's tag and saves.</summary>
+    public void SetTag(ClipboardEntry entry, string? name, string? color)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            entry.TagName = null;
+            entry.TagColor = null;
+        }
+        else
+        {
+            entry.TagName = name.Trim();
+            entry.TagColor = color;
+        }
+        TrimAndSave();
+    }
+
     public void Delete(ClipboardEntry entry)
     {
         _storage.DeleteImageFile(entry);
