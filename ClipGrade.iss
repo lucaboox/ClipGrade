@@ -2,7 +2,7 @@
 ; Build with: iscc ClipGrade.iss   (produces Output\ClipGrade-Setup.exe)
 
 #define AppName "ClipGrade"
-#define AppVersion "1.1.3"
+#define AppVersion "1.1.4"
 #define AppPublisher "lucab"
 #define AppExe "ClipGrade.exe"
 

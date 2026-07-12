@@ -153,7 +153,9 @@
                                         <MenuItem Header="Paste" Click="OnMenuPaste"/>
                                         <MenuItem Header="Copy" Click="OnMenuCopy"/>
                                         <MenuItem Header="{Binding PinMenuText}" Click="OnPinClick"/>
-                                        <MenuItem Header="Tag…" Click="OnMenuTag"/>
+                                        <MenuItem Header="Tags" SubmenuOpened="OnTagsSubmenuOpened">
+                                            <MenuItem Header="…"/>
+                                        </MenuItem>
                                         <Separator/>
                                         <MenuItem Header="Delete" Click="OnDeleteClick"/>
                                     </ContextMenu>

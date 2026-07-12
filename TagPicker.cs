@@ -11,6 +11,8 @@ using Button = System.Windows.Controls.Button;
 using Cursors = System.Windows.Input.Cursors;
 using Control = System.Windows.Controls.Control;
 using Brushes = System.Windows.Media.Brushes;
+using VerticalAlignment = System.Windows.VerticalAlignment;
+using ClipboardApp.Models;
 
 namespace ClipboardApp;
 
@@ -100,11 +102,8 @@ public static class TagPicker
         };
         var save = new Button { Content = "Save", Width = 74, IsDefault = true, Margin = new Thickness(0, 0, 8, 0), Padding = new Thickness(0, 4, 0, 4) };
         save.Click += (_, _) => { result = (box.Text, selectedColor); dlg.DialogResult = true; };
-        var remove = new Button { Content = "Remove", Width = 74, Margin = new Thickness(0, 0, 8, 0), Padding = new Thickness(0, 4, 0, 4) };
-        remove.Click += (_, _) => { result = (string.Empty, null); dlg.DialogResult = true; };
         var cancel = new Button { Content = "Cancel", Width = 74, IsCancel = true, Padding = new Thickness(0, 4, 0, 4) };
         buttons.Children.Add(save);
-        buttons.Children.Add(remove);
         buttons.Children.Add(cancel);
 
         panel.Children.Add(nameLabel);
@@ -117,5 +116,74 @@ public static class TagPicker
         box.Loaded += (_, _) => { box.Focus(); box.SelectAll(); };
 
         return dlg.ShowDialog() == true ? result : null;
+    }
+}
+
+/// <summary>Builds the dynamic "Tags" submenu (defined tags + New/Remove).</summary>
+public static class TagMenu
+{
+    public static void Build(MenuItem tagsItem, ClipboardEntry entry, IList<TagDef> tags,
+        Action<TagDef> onToggle, Action onAddNew, Action onManage)
+    {
+        tagsItem.Items.Clear();
+
+        foreach (var tag in tags)
+        {
+            bool applied = string.Equals(entry.TagName, tag.Name, StringComparison.Ordinal);
+            var mi = new MenuItem { Header = MakeHeader(tag.Name, tag.Color, applied) };
+            var captured = tag;
+            mi.Click += (_, _) => onToggle(captured);
+            tagsItem.Items.Add(mi);
+        }
+
+        if (tags.Count > 0) tagsItem.Items.Add(new Separator());
+
+        var add = new MenuItem { Header = "New tag…" };
+        add.Click += (_, _) => onAddNew();
+        tagsItem.Items.Add(add);
+
+        var manage = new MenuItem { Header = "Manage tags…" };
+        manage.Click += (_, _) => onManage();
+        tagsItem.Items.Add(manage);
+    }
+
+    private static object MakeHeader(string name, string colorHex, bool applied)
+    {
+        var sp = new StackPanel { Orientation = Orientation.Horizontal };
+
+        var dot = new Border
+        {
+            Width = 12, Height = 12,
+            CornerRadius = new CornerRadius(3),
+            Margin = new Thickness(0, 0, 8, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Background = ColorBrush(colorHex),
+        };
+        sp.Children.Add(dot);
+
+        var tb = new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center };
+        tb.SetResourceReference(TextBlock.ForegroundProperty, "Fg");
+        if (applied) tb.FontWeight = FontWeights.Bold;
+        sp.Children.Add(tb);
+
+        if (applied)
+        {
+            var check = new TextBlock { Text = "✓", Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            check.SetResourceReference(TextBlock.ForegroundProperty, "Accent");
+            sp.Children.Add(check);
+        }
+        return sp;
+    }
+
+    private static Brush ColorBrush(string hex)
+    {
+        try
+        {
+            var c = (Color)ColorConverter.ConvertFromString(string.IsNullOrWhiteSpace(hex) ? "#4F5BD5" : hex);
+            var b = new SolidColorBrush(c);
+            b.Freeze();
+            return b;
+        }
+        catch { return Brushes.Gray; }
     }
 }

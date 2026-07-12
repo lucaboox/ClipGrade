@@ -90,6 +90,7 @@ public partial class SettingsWindow : Window
             case 1: TabTheme.IsChecked = true; break;
             case 2: TabClipboard.IsChecked = true; break;
             case 3: TabAbout.IsChecked = true; break;
+            case 4: TabTags.IsChecked = true; break;
             default: TabShortcut.IsChecked = true; break;
         }
     }
@@ -112,7 +113,9 @@ public partial class SettingsWindow : Window
         PanelShortcut.Visibility = TabShortcut.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         PanelTheme.Visibility = TabTheme.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         PanelClipboard.Visibility = TabClipboard.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        PanelTags.Visibility = TabTags.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         PanelAbout.Visibility = TabAbout.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        if (TabTags.IsChecked == true) RefreshTagsPanel();
     }
 
     // ------------------------------------------------------------------
@@ -568,6 +571,7 @@ public partial class SettingsWindow : Window
     // ------------------------------------------------------------------
     private void OnClipDoubleClick(object sender, MouseButtonEventArgs e)
     {
+        if (e.ChangedButton != MouseButton.Left) return; // only left double-click copies
         var item = FindAncestor<ListBoxItem>(e.OriginalSource as DependencyObject);
         if (item?.DataContext is ClipboardEntry entry)
         {
@@ -607,16 +611,137 @@ public partial class SettingsWindow : Window
         e.Handled = true;
     }
 
-    private void OnClipTag(object sender, RoutedEventArgs e)
+    private void OnClipTagsSubmenuOpened(object sender, RoutedEventArgs e)
     {
-        e.Handled = true;
-        if ((sender as FrameworkElement)?.DataContext is not ClipboardEntry entry) return;
-        var result = TagPicker.Pick(this, entry.TagName, entry.TagColor);
-        if (result.HasValue)
+        if (sender is not MenuItem tagsItem) return;
+        if (tagsItem.DataContext is not ClipboardEntry entry) return;
+        TagMenu.Build(tagsItem, entry, _settings.Tags,
+            tag => ClipToggleTag(entry, tag),
+            () => ClipAddNewTag(entry),
+            () => TabTags.IsChecked = true);
+    }
+
+    private void ClipDeleteTagDef(TagDef tag)
+    {
+        _settings.Tags.RemoveAll(t => string.Equals(t.Name, tag.Name, StringComparison.OrdinalIgnoreCase));
+        _settingsStore.Save(_settings);
+        _store.RemoveTagFromAll(tag.Name);
+        _clipView.Refresh();
+        RefreshTagsPanel();
+    }
+
+    private void ClipToggleTag(ClipboardEntry entry, TagDef tag)
+    {
+        if (string.Equals(entry.TagName, tag.Name, StringComparison.Ordinal))
+            _store.SetTag(entry, null, null);
+        else
+            _store.SetTag(entry, tag.Name, tag.Color);
+        _clipView.Refresh();
+    }
+
+    private void ClipAddNewTag(ClipboardEntry entry)
+    {
+        var result = TagPicker.Pick(this, null, null);
+        if (result.HasValue && !string.IsNullOrWhiteSpace(result.Value.name))
         {
-            _store.SetTag(entry, result.Value.name, result.Value.color);
+            var name = result.Value.name!.Trim();
+            var color = result.Value.color ?? "#4F5BD5";
+            var def = _settings.Tags.FirstOrDefault(t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase));
+            if (def == null) { def = new TagDef { Name = name, Color = color }; _settings.Tags.Add(def); }
+            else def.Color = color;
+            _settingsStore.Save(_settings);
+            _store.SetTag(entry, def.Name, def.Color);
             _clipView.Refresh();
         }
+    }
+
+    // ---- Tags management tab ----
+    private void OnAddTagDef(object sender, RoutedEventArgs e)
+    {
+        var result = TagPicker.Pick(this, null, null);
+        if (result.HasValue && !string.IsNullOrWhiteSpace(result.Value.name))
+        {
+            var name = result.Value.name!.Trim();
+            var color = result.Value.color ?? "#4F5BD5";
+            var def = _settings.Tags.FirstOrDefault(t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase));
+            if (def == null) { def = new TagDef { Name = name, Color = color }; _settings.Tags.Add(def); }
+            else def.Color = color;
+            _settingsStore.Save(_settings);
+            _clipView.Refresh();
+            RefreshTagsPanel();
+        }
+    }
+
+    private void RefreshTagsPanel()
+    {
+        if (TagsHost == null) return;
+        TagsHost.Children.Clear();
+
+        if (_settings.Tags.Count == 0)
+        {
+            var empty = new TextBlock
+            {
+                Text = "No tags yet. Click \"Add tag\", or use an item's right-click → Tags → New tag.",
+                TextWrapping = TextWrapping.Wrap,
+                FontSize = 12,
+            };
+            empty.SetResourceReference(TextBlock.ForegroundProperty, "FgDim");
+            TagsHost.Children.Add(empty);
+            return;
+        }
+
+        foreach (var tag in _settings.Tags.ToList())
+        {
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var dot = new Border
+            {
+                Width = 16, Height = 16,
+                CornerRadius = new CornerRadius(3),
+                Background = TagSwatch(tag.Color),
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 10, 0),
+            };
+            Grid.SetColumn(dot, 0);
+
+            var name = new TextBlock { Text = tag.Name, VerticalAlignment = VerticalAlignment.Center, FontSize = 13 };
+            name.SetResourceReference(TextBlock.ForegroundProperty, "Fg");
+            Grid.SetColumn(name, 1);
+
+            var del = new Button { Content = "Delete", Padding = new Thickness(12, 4, 12, 4) };
+            del.SetResourceReference(StyleProperty, "DangerBtn");
+            var captured = tag;
+            del.Click += (_, _) => ClipDeleteTagDef(captured);
+            Grid.SetColumn(del, 2);
+
+            grid.Children.Add(dot);
+            grid.Children.Add(name);
+            grid.Children.Add(del);
+
+            var row = new Border
+            {
+                Background = (Brush)FindResource("BgRow"),
+                Padding = new Thickness(10, 8, 10, 8),
+                Margin = new Thickness(0, 0, 0, 6),
+                Child = grid,
+            };
+            TagsHost.Children.Add(row);
+        }
+    }
+
+    private static Brush TagSwatch(string hex)
+    {
+        try
+        {
+            var c = (Color)ColorConverter.ConvertFromString(string.IsNullOrWhiteSpace(hex) ? "#4F5BD5" : hex);
+            var b = new SolidColorBrush(c);
+            b.Freeze();
+            return b;
+        }
+        catch { return System.Windows.Media.Brushes.Gray; }
     }
 
     // ---- Clipboard search + tabs ----

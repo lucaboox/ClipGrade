@@ -38,6 +38,13 @@ public class NamedTheme
     public ThemeColors Colors { get; set; } = new();
 }
 
+/// <summary>A reusable tag definition (name + color) the user has created.</summary>
+public class TagDef
+{
+    public string Name { get; set; } = "";
+    public string Color { get; set; } = "#4F5BD5";
+}
+
 public class AppSettings
 {
     public HotkeyConfig Hotkey { get; set; } = new();
@@ -58,4 +65,7 @@ public class AppSettings
 
     /// <summary>User-created/imported themes.</summary>
     public List<NamedTheme> CustomThemes { get; set; } = new();
+
+    /// <summary>Reusable tags the user has created (name + color).</summary>
+    public List<TagDef> Tags { get; set; } = new();
 }

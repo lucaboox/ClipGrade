@@ -23,7 +23,11 @@ public partial class MainWindow : Window
 
     private readonly ClipboardStore _store;
     private readonly AppSettings _settings;
+    private readonly SettingsStore _settingsStore;
     private ICollectionView _view = null!;
+
+    /// <summary>Set by App: opens the Settings window on the given tab index.</summary>
+    public Action<int>? RequestOpenSettings;
 
     private IntPtr _hwnd;
     private HwndSource? _source;
@@ -39,10 +43,11 @@ public partial class MainWindow : Window
     private System.Windows.Controls.ContextMenu? _openContextMenu; // the currently open row menu
     private bool _modalOpen;                      // true while a modal dialog (e.g. tag) is open over the popup
 
-    public MainWindow(ClipboardStore store, AppSettings settings)
+    public MainWindow(ClipboardStore store, AppSettings settings, SettingsStore settingsStore)
     {
         _store = store;
         _settings = settings;
+        _settingsStore = settingsStore;
         InitializeComponent();
     }
 
@@ -542,6 +547,7 @@ public partial class MainWindow : Window
 
     private void OnItemDoubleClick(object sender, MouseButtonEventArgs e)
     {
+        if (e.ChangedButton != MouseButton.Left) return; // only left double-click pastes
         var item = FindAncestor<ListBoxItem>(e.OriginalSource as DependencyObject);
         if (item?.DataContext is ClipboardEntry entry) PasteEntry(entry);
         else PasteSelected();
@@ -592,20 +598,37 @@ public partial class MainWindow : Window
         e.Handled = true;
     }
 
-    private void OnMenuTag(object sender, RoutedEventArgs e)
+    private void OnTagsSubmenuOpened(object sender, RoutedEventArgs e)
     {
-        if ((sender as FrameworkElement)?.DataContext is not ClipboardEntry entry) return;
-        e.Handled = true;
+        if (sender is not System.Windows.Controls.MenuItem tagsItem) return;
+        if (tagsItem.DataContext is not ClipboardEntry entry) return;
+        TagMenu.Build(tagsItem, entry, _settings.Tags,
+            tag => ToggleTag(entry, tag),
+            () => AddNewTag(entry),
+            () => { HidePopup(); RequestOpenSettings?.Invoke(4); }); // 4 = Tags tab
+    }
 
-        // Suspend the popup's global hooks so keystrokes/clicks go to the dialog
-        // instead of the popup, and the dialog doesn't dismiss the popup.
+    private void ToggleTag(ClipboardEntry entry, Models.TagDef tag)
+    {
+        if (string.Equals(entry.TagName, tag.Name, StringComparison.Ordinal))
+            _store.SetTag(entry, null, null);   // clicking the applied tag removes it
+        else
+            _store.SetTag(entry, tag.Name, tag.Color);
+        _view.Refresh();
+    }
+
+    private void AddNewTag(ClipboardEntry entry)
+    {
+        // Suspend the popup's hooks so typing/clicking goes to the dialog and the
+        // popup doesn't dismiss underneath it.
         _modalOpen = true;
         try
         {
-            var result = TagPicker.Pick(this, entry.TagName, entry.TagColor);
-            if (result.HasValue)
+            var result = TagPicker.Pick(this, null, null);
+            if (result.HasValue && !string.IsNullOrWhiteSpace(result.Value.name))
             {
-                _store.SetTag(entry, result.Value.name, result.Value.color);
+                var def = UpsertTagDef(result.Value.name!, result.Value.color);
+                _store.SetTag(entry, def.Name, def.Color);
                 _view.Refresh();
             }
         }
@@ -613,6 +636,24 @@ public partial class MainWindow : Window
         {
             _modalOpen = false;
         }
+    }
+
+    private Models.TagDef UpsertTagDef(string name, string? color)
+    {
+        name = name.Trim();
+        color ??= "#4F5BD5";
+        var def = _settings.Tags.FirstOrDefault(t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase));
+        if (def == null)
+        {
+            def = new Models.TagDef { Name = name, Color = color };
+            _settings.Tags.Add(def);
+        }
+        else
+        {
+            def.Color = color;
+        }
+        _settingsStore.Save(_settings);
+        return def;
     }
 
     // ------------------------------------------------------------------

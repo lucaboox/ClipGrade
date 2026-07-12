@@ -69,6 +69,30 @@
             <Setter Property="FontSize" Value="14"/>
         </Style>
 
+        <!-- Red "destructive" button (used for Delete) -->
+        <Style x:Key="DangerBtn" TargetType="Button">
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="Background" Value="#D64545"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="12,5"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="b" CornerRadius="0" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="b" Property="Background" Value="#B83A3A"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <Style TargetType="TextBox">
             <Setter Property="Background" Value="{DynamicResource BgPanel}"/>
             <Setter Property="Foreground" Value="{DynamicResource Fg}"/>
@@ -113,6 +137,7 @@
             <RadioButton x:Name="TabShortcut"  Style="{StaticResource TabRadio}" Content="Shortcut" IsChecked="True" Checked="OnSettingsTab"/>
             <RadioButton x:Name="TabTheme"     Style="{StaticResource TabRadio}" Content="Theme" Checked="OnSettingsTab"/>
             <RadioButton x:Name="TabClipboard" Style="{StaticResource TabRadio}" Content="Clipboard" Checked="OnSettingsTab"/>
+            <RadioButton x:Name="TabTags"      Style="{StaticResource TabRadio}" Content="Tags" Checked="OnSettingsTab"/>
             <RadioButton x:Name="TabAbout"     Style="{StaticResource TabRadio}" Content="About" Checked="OnSettingsTab"/>
         </StackPanel>
 
@@ -247,7 +272,9 @@
                                     <ContextMenu>
                                         <MenuItem Header="Copy" Click="OnClipMenuCopy"/>
                                         <MenuItem Header="{Binding PinMenuText}" Click="OnClipPin"/>
-                                        <MenuItem Header="Tag…" Click="OnClipTag"/>
+                                        <MenuItem Header="Tags" SubmenuOpened="OnClipTagsSubmenuOpened">
+                                            <MenuItem Header="…"/>
+                                        </MenuItem>
                                         <Separator/>
                                         <MenuItem Header="Delete" Click="OnClipDelete"/>
                                     </ContextMenu>
@@ -301,6 +328,18 @@
                            Margin="24"
                            Visibility="Collapsed"/>
             </Grid>
+        </DockPanel>
+
+        <!-- ===== Tags panel ===== -->
+        <DockPanel Grid.Row="1" x:Name="PanelTags" Visibility="Collapsed">
+            <TextBlock DockPanel.Dock="Top" Text="Tags" Foreground="{DynamicResource Fg}" FontSize="16" FontWeight="SemiBold"/>
+            <TextBlock DockPanel.Dock="Top" Foreground="{DynamicResource FgDim}" TextWrapping="Wrap" Margin="0,6,0,10"
+                       Text="Tags you've created. Apply them from an item's right-click menu (Tags). Deleting a tag here also removes it from any items using it."/>
+            <Button DockPanel.Dock="Top" x:Name="AddTagBtn" Style="{StaticResource Btn}" Content="Add tag"
+                    HorizontalAlignment="Left" Margin="0,0,0,10" Click="OnAddTagDef"/>
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel x:Name="TagsHost"/>
+            </ScrollViewer>
         </DockPanel>
 
         <!-- ===== About panel ===== -->

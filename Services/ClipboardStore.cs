@@ -106,6 +106,23 @@ public class ClipboardStore
         TrimAndSave();
     }
 
+    /// <summary>Clears a tag from every entry that has it (used when a tag
+    /// definition is deleted), then saves.</summary>
+    public void RemoveTagFromAll(string name)
+    {
+        bool any = false;
+        foreach (var e in Entries)
+        {
+            if (string.Equals(e.TagName, name, StringComparison.OrdinalIgnoreCase))
+            {
+                e.TagName = null;
+                e.TagColor = null;
+                any = true;
+            }
+        }
+        if (any) TrimAndSave();
+    }
+
     /// <summary>Sets (or clears, when name is empty) an item's tag and saves.</summary>
     public void SetTag(ClipboardEntry entry, string? name, string? color)
     {
