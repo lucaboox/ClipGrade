@@ -1,8 +1,9 @@
 ; Inno Setup script for ClipGrade
-; Build with: iscc ClipGrade.iss   (produces Output\ClipGrade-Setup.exe)
+; Build with: cargo build --release   (in the rust folder)
+;       then: iscc ClipGrade.iss      (produces Output\ClipGrade-Setup.exe)
 
 #define AppName "ClipGrade"
-#define AppVersion "1.1.4"
+#define AppVersion "2.0.0"
 #define AppPublisher "lucab"
 #define AppExe "ClipGrade.exe"
 
@@ -23,13 +24,15 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 ArchitecturesAllowed=x64compatible
+MinVersion=10.0
+VersionInfoVersion={#AppVersion}
 ArchitecturesInstallIn64BitMode=x64compatible
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional shortcuts:"
 
 [Files]
-Source: "bin\Release\net9.0-windows\win-x64\publish\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "rust\target\release\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExe}"
@@ -41,3 +44,15 @@ Filename: "{app}\{#AppExe}"; Description: "Launch {#AppName}"; Flags: nowait pos
 ; Make sure the app isn't running during uninstall so the file can be removed.
 [UninstallRun]
 Filename: "{cmd}"; Parameters: "/C taskkill /F /IM {#AppExe}"; Flags: runhidden; RunOnceId: "KillClipGrade"
+
+; Same when updating: close the running copy so its file can be replaced.
+; History and settings are written the moment they change, so nothing is lost.
+[Code]
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Code: Integer;
+begin
+  Exec(ExpandConstant('{cmd}'), '/C taskkill /F /IM {#AppExe}', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Sleep(300);
+  Result := '';
+end;
