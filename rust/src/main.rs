@@ -14,6 +14,7 @@ mod pages;
 mod shots;
 mod sys;
 mod ui;
+mod update;
 
 use app::{App, Later};
 use windows::core::*;

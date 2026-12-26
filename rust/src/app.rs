@@ -10,6 +10,7 @@ use crate::model::*;
 use crate::pages::*;
 use crate::sys::*;
 use crate::ui::*;
+use crate::update::{self, Release, RELEASES};
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -40,6 +41,10 @@ const T_FULLSCREEN: usize = 3;
 const T_PREVIEW: usize = 4;
 const T_SUBMENU: usize = 5;
 const T_BLINK: usize = 6;
+const T_UPDATE: usize = 7;
+/// First look for updates after starting, then how often to see whether one is due.
+const UPDATE_FIRST: u32 = if cfg!(feature = "dev") { 500 } else { 30_000 };
+const UPDATE_EVERY: u32 = 3_600_000;
 
 const HOTKEY: i32 = 1;
 
@@ -142,6 +147,8 @@ pub struct App {
     boot: bool,
     tray_msg: u32,
     icon: HICON,
+    /// The version being installed, to go back to if that is cancelled.
+    installing: Option<Release>,
     last_frame: Instant,
     pub later: Vec<Later>,
 }
@@ -194,6 +201,7 @@ impl App {
             boot: starts_on_boot(),
             tray_msg: 0,
             icon: HICON::default(),
+            installing: None,
             last_frame: Instant::now(),
             later: vec![],
         })
@@ -234,6 +242,7 @@ impl App {
         self.tray(NIM_ADD);
         self.apply_hotkey();
         self.apply_pause();
+        timer(T_UPDATE, UPDATE_FIRST);
         Ok(())
     }
 
@@ -258,6 +267,29 @@ impl App {
         "ClipGrade".encode_utf16().zip(&mut n.szTip).for_each(|(c, t)| *t = c);
         unsafe {
             let _ = Shell_NotifyIconW(what, &n);
+        }
+    }
+
+    /// Tells the user once about each new version, as a Windows notification.
+    fn announce(&mut self, version: &str) {
+        if self.settings.notified_version == version {
+            return;
+        }
+        self.settings.notified_version = version.into();
+        self.save_settings();
+        let mut n = NOTIFYICONDATAW {
+            cbSize: size_of::<NOTIFYICONDATAW>() as u32,
+            hWnd: hub(),
+            uID: 1,
+            uFlags: NIF_INFO,
+            dwInfoFlags: NIIF_USER,
+            hBalloonIcon: self.icon,
+            ..Default::default()
+        };
+        format!("ClipGrade {version} is available").encode_utf16().take(63).zip(&mut n.szInfoTitle).for_each(|(c, t)| *t = c);
+        "Click here to update.".encode_utf16().zip(&mut n.szInfo).for_each(|(c, t)| *t = c);
+        unsafe {
+            let _ = Shell_NotifyIconW(NIM_MODIFY, &n);
         }
     }
 
@@ -616,18 +648,58 @@ impl App {
         let hwnd = self.window.hwnd;
         self.window = Win::default();
         self.dialog = None;
-        self.pages = Pages::default();
+        // An update keeps going, and stays on offer, with the window closed.
+        let update = std::mem::replace(&mut self.pages.update, UpdateState::Idle);
+        self.pages = Pages { update, ..Default::default() };
         unsafe {
             let _ = DestroyWindow(hwnd);
         }
     }
+    fn updating(&self) -> bool {
+        matches!(self.pages.update, UpdateState::Checking | UpdateState::Downloading(_) | UpdateState::Installing)
+    }
     fn check_update(&mut self) {
-        if matches!(self.pages.update, UpdateState::Checking) {
+        if self.updating() {
             return;
         }
         self.pages.update = UpdateState::Checking;
         self.window.invalidate();
-        std::thread::spawn(|| post_box(WM_UPDATE, check_updates()));
+        std::thread::spawn(|| post_box(WM_UPDATE, (false, update::check())));
+    }
+    /// The daily check. It stays out of sight unless it finds something.
+    fn check_update_quietly(&mut self) {
+        if !self.updating() && self.settings.update_check_due(unix_now()) {
+            std::thread::spawn(|| post_box(WM_UPDATE, (true, update::check())));
+        }
+    }
+    fn update_checked(&mut self, quiet: bool, r: std::result::Result<Option<Release>, String>) {
+        if r.is_ok() {
+            self.settings.last_update_check = unix_now();
+            self.save_settings();
+        }
+        if quiet && (self.updating() || r.is_err()) {
+            return;
+        }
+        self.pages.update = match r {
+            Ok(None) => UpdateState::Current,
+            Ok(Some(r)) => {
+                if quiet {
+                    self.announce(&r.version);
+                }
+                UpdateState::Available(r)
+            }
+            Err(e) => UpdateState::Failed(format!("Couldn't check for updates. {e}")),
+        };
+        self.window.invalidate();
+    }
+    fn install_update(&mut self) {
+        if let UpdateState::Available(r) = &self.pages.update {
+            let r = r.clone();
+            self.installing = Some(r.clone());
+            self.pages.note = None;
+            self.pages.update = UpdateState::Downloading(0);
+            update::start(r);
+        }
     }
 
     // ------------------------------------------------------------ dialogs
@@ -1230,6 +1302,11 @@ impl App {
                     open(&r.url);
                 }
             }
+            Act::Install => self.install_update(),
+            Act::AutoUpdate => {
+                self.settings.check_updates ^= true;
+                self.save_settings();
+            }
             Act::Releases => open(RELEASES),
             Act::DataFolder => open(&self.disk.root.display().to_string()),
             Act::Swatch(i) => {
@@ -1528,23 +1605,35 @@ impl App {
                 }
             }
             WM_UPDATE => {
-                let r = *unsafe { Box::from_raw(lp.0 as *mut std::result::Result<Option<Release>, String>) };
-                self.pages.update = match r {
-                    Ok(None) => UpdateState::Current,
-                    Ok(Some(r)) => UpdateState::Available(r),
-                    Err(e) => UpdateState::Failed(e),
-                };
+                let (quiet, r) = *unsafe { Box::from_raw(lp.0 as *mut (bool, std::result::Result<Option<Release>, String>)) };
+                self.update_checked(quiet, r);
+            }
+            WM_PROGRESS => {
+                self.pages.update = if wp.0 == INSTALLING { UpdateState::Installing } else { UpdateState::Downloading(wp.0) };
+                self.window.invalidate();
+            }
+            WM_UPDATED => {
+                // Still here, so it didn't go through. Offer it again and say why.
+                let r = *unsafe { Box::from_raw(lp.0 as *mut std::result::Result<(), String>) };
+                if let Some(release) = self.installing.take() {
+                    self.pages.update = UpdateState::Available(release);
+                }
+                if let Err(e) = r {
+                    self.pages.note = Some((Page::About, format!("Not updated. {e}")));
+                }
                 self.window.invalidate();
             }
             WM_SECOND_START => self.show_settings(Page::Shortcut),
             WM_TRAY => match lp.0 as u32 {
                 WM_LBUTTONDBLCLK => self.show_popup(),
+                NIN_BALLOONUSERCLICK => self.show_settings(Page::About),
                 WM_RBUTTONUP => {
                     self.hide_popup();
                     let c = cursor();
                     let (_, k) = monitor_at(c);
                     self.boot = starts_on_boot();
-                    self.open_menu(MenuFrom::Tray, menu::for_tray(self.boot), RECT { left: c.x, top: c.y, right: c.x, bottom: c.y }, k, 0.0);
+                    let new = if let UpdateState::Available(r) = &self.pages.update { Some(r.version.clone()) } else { None };
+                    self.open_menu(MenuFrom::Tray, menu::for_tray(self.boot, new.as_deref()), RECT { left: c.x, top: c.y, right: c.x, bottom: c.y }, k, 0.0);
                 }
                 _ => {}
             },
@@ -1574,6 +1663,13 @@ impl App {
                 self.show_preview();
             }
             T_SUBMENU => self.submenu_due(),
+            T_UPDATE => {
+                timer(T_UPDATE, UPDATE_EVERY);
+                if !self.updating() {
+                    update::clean_up();
+                }
+                self.check_update_quietly();
+            }
             _ => {}
         }
     }

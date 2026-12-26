@@ -110,7 +110,7 @@ pub fn run(data: PathBuf, out: PathBuf) -> windows::core::Result<()> {
     let (m, n) = (a.menu_size(0), a.menu_size(1));
     save("menu", a.shot(Which::Menu(0), m, 1.25, None));
     save("menu-tags", a.shot(Which::Menu(1), n, 1.25, None));
-    a.levels = vec![Level::new(menu::for_tray(true))];
+    a.levels = vec![Level::new(menu::for_tray(true, Some("2.1.0")))];
     let m = a.menu_size(0);
     save("menu-tray", a.shot(Which::Menu(0), m, 1.25, None));
     a.levels.clear();
@@ -135,7 +135,7 @@ pub fn run(data: PathBuf, out: PathBuf) -> windows::core::Result<()> {
     save("popup-light", a.shot(Which::Popup, popup, 1.25, None));
     save("theme-light", a.shot(Which::Settings, win, 1.25, None));
     a.pages.go(Page::About);
-    a.pages.update = UpdateState::Available(crate::sys::Release { version: "2.1.0".into(), url: String::new() });
+    a.pages.update = UpdateState::Available(crate::update::Release { version: "2.1.0".into(), url: String::new(), sha256: Some(String::new()) });
     save("about-update", a.shot(Which::Settings, win, 1.0, None));
     let _ = Cmd::None;
     Ok(())

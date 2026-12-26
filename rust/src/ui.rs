@@ -28,6 +28,7 @@ pub mod icon {
     pub const INFO: &str = "\u{E946}";
     pub const GEAR: &str = "\u{E713}";
     pub const SYNC: &str = "\u{E895}";
+    pub const DOWNLOAD: &str = "\u{E896}";
     pub const EXIT: &str = "\u{E7E8}";
 }
 
@@ -111,6 +112,8 @@ pub enum Act {
     TagColor(usize),
     TagDelete(usize),
     CheckUpdate,
+    AutoUpdate,
+    Install,
     Download,
     Releases,
     DataFolder,

@@ -6,12 +6,15 @@ use crate::history::*;
 use crate::model::*;
 use crate::sys;
 use crate::ui::*;
+use crate::update::Release;
 
 pub enum UpdateState {
     Idle,
     Checking,
     Current,
-    Available(sys::Release),
+    Available(Release),
+    Downloading(usize),
+    Installing,
     Failed(String),
 }
 
@@ -325,13 +328,18 @@ impl Pages {
             UpdateState::Idle => ("Checks GitHub for a newer release.".to_string(), "Check for updates", Act::CheckUpdate, true),
             UpdateState::Checking => ("Checking GitHub…".into(), "Check for updates", Act::CheckUpdate, false),
             UpdateState::Current => ("You're up to date.".into(), "Check again", Act::CheckUpdate, true),
+            UpdateState::Available(r) if r.sha256.is_some() => (format!("Version {} is ready. ClipGrade closes for a moment and opens again.", r.version), "Update now", Act::Install, true),
             UpdateState::Available(r) => (format!("Version {} is available. The download opens in your browser.", r.version), "Download", Act::Download, true),
-            UpdateState::Failed(e) => (format!("Couldn't check for updates. {e}"), "Try again", Act::CheckUpdate, true),
+            UpdateState::Downloading(p) => (format!("Downloading… {p}%"), "Update now", Act::Install, false),
+            UpdateState::Installing => ("Windows asks for permission before it installs. Choose Yes.".into(), "Update now", Act::Install, false),
+            UpdateState::Failed(e) => (e.clone(), "Try again", Act::CheckUpdate, true),
         };
         let w = f.button_width(button);
         let c = self.card(f, pen, &format!("ClipGrade {}", sys::VERSION), &text, w, false);
-        let kind = if act == Act::Download { Kind::Primary } else { Kind::Normal };
+        let kind = if matches!(act, Act::Download | Act::Install) { Kind::Primary } else { Kind::Normal };
         f.button(rect(c.x, c.y + (c.h - 32.0) / 2.0, w, 32.0), button, kind, on, act);
+
+        self.switch(f, pen, "Look for updates daily", "Asks GitHub once a day and tells you when there is a new version. Nothing installs until you say so.", d.settings.check_updates, Act::AutoUpdate);
 
         let w = f.button_width("Open releases");
         let c = self.card(f, pen, "All versions", "Every release and what changed, on GitHub.", w, false);
@@ -340,5 +348,6 @@ impl Pages {
         let w = f.button_width("Open folder");
         let c = self.card(f, pen, "Your data", &format!("Everything stays on this computer, in {}", d.folder), w, false);
         f.button(rect(c.x, c.y + (c.h - 32.0) / 2.0, w, 32.0), "Open folder", Kind::Normal, true, Act::DataFolder);
+        self.note(f, pen);
     }
 }

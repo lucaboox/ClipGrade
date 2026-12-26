@@ -3,7 +3,7 @@
 ;       then: iscc ClipGrade.iss      (produces Output\ClipGrade-Setup.exe)
 
 #define AppName "ClipGrade"
-#define AppVersion "2.0.0"
+#define AppVersion "2.0.1"
 #define AppPublisher "lucab"
 #define AppExe "ClipGrade.exe"
 
@@ -40,6 +40,8 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopico
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "Launch {#AppName}"; Flags: nowait postinstall skipifsilent
+; ClipGrade's own updater installs silently and asks for the app to be opened again.
+Filename: "{app}\{#AppExe}"; Flags: nowait runasoriginaluser; Check: Relaunch
 
 ; Make sure the app isn't running during uninstall so the file can be removed.
 [UninstallRun]
@@ -48,6 +50,11 @@ Filename: "{cmd}"; Parameters: "/C taskkill /F /IM {#AppExe}"; Flags: runhidden;
 ; Same when updating: close the running copy so its file can be replaced.
 ; History and settings are written the moment they change, so nothing is lost.
 [Code]
+function Relaunch: Boolean;
+begin
+  Result := ExpandConstant('{param:relaunch|0}') = '1';
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Code: Integer;

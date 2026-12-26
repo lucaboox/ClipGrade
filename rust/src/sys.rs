@@ -5,7 +5,6 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
-use windows::Win32::Networking::WinHttp::*;
 use windows::Win32::System::Com::CoCreateGuid;
 use windows::Win32::System::Registry::*;
 use windows::Win32::System::Threading::*;
@@ -15,7 +14,6 @@ use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-pub const RELEASES: &str = "https://github.com/lucaboox/ClipGrade/releases";
 
 // Messages posted to the hub window.
 pub const WM_TRAY: u32 = WM_APP + 1;
@@ -27,6 +25,10 @@ pub const WM_CAPTURED: u32 = WM_APP + 6;
 pub const WM_PICTURE: u32 = WM_APP + 7;
 pub const WM_UPDATE: u32 = WM_APP + 8;
 pub const WM_SECOND_START: u32 = WM_APP + 9;
+/// Percent downloaded, or [`INSTALLING`].
+pub const WM_PROGRESS: u32 = WM_APP + 10;
+pub const WM_UPDATED: u32 = WM_APP + 11;
+pub const INSTALLING: usize = 1000;
 
 // ---------------------------------------------------------------- time and ids
 
@@ -402,82 +404,6 @@ pub fn open(target: &str) {
     }
 }
 
-// ---------------------------------------------------------------- updates
-
-pub struct Release {
-    pub version: String,
-    pub url: String,
-}
-
-/// Newer release on GitHub, `None` when up to date.
-pub fn check_updates() -> std::result::Result<Option<Release>, String> {
-    let body = https_get(w!("api.github.com"), w!("/repos/lucaboox/ClipGrade/releases/latest"))?;
-    parse_release(&body, VERSION)
-}
-fn parse_release(body: &[u8], current: &str) -> std::result::Result<Option<Release>, String> {
-    let j: serde_json::Value = serde_json::from_slice(body).map_err(|_| "GitHub sent an unexpected answer.".to_string())?;
-    let tag = j["tag_name"].as_str().ok_or("The latest release has no version number.")?;
-    if version(tag) <= version(current) {
-        return Ok(None);
-    }
-    let page = j["html_url"].as_str().unwrap_or(RELEASES);
-    let assets = j["assets"].as_array().cloned().unwrap_or_default();
-    let installer = assets.iter().find(|a| a["name"].as_str().is_some_and(|n| n.to_lowercase().ends_with(".exe")));
-    let url = installer.and_then(|a| a["browser_download_url"].as_str()).unwrap_or(page);
-    // Only ever open this project's own GitHub pages.
-    let url = if url.starts_with("https://github.com/lucaboox/") { url } else { RELEASES };
-    Ok(Some(Release { version: tag.trim_start_matches(['v', 'V']).into(), url: url.into() }))
-}
-fn version(s: &str) -> Vec<u32> {
-    let s = s.trim().trim_start_matches(['v', 'V']);
-    let mut v: Vec<u32> = s.split(['-', '+']).next().unwrap_or("").split('.').map(|p| p.parse().unwrap_or(0)).collect();
-    v.resize(4, 0);
-    v
-}
-
-struct Net(*mut core::ffi::c_void);
-impl Drop for Net {
-    fn drop(&mut self) {
-        unsafe {
-            let _ = WinHttpCloseHandle(self.0);
-        }
-    }
-}
-fn https_get(host: PCWSTR, path: PCWSTR) -> std::result::Result<Vec<u8>, String> {
-    let offline = |_| "No answer from GitHub. Check your internet connection.".to_string();
-    unsafe {
-        let ok = |h: *mut core::ffi::c_void| if h.is_null() { Err(offline(())) } else { Ok(Net(h)) };
-        let s = ok(WinHttpOpen(w!("ClipGrade-update-checker"), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, None, None, 0))?;
-        let _ = WinHttpSetTimeouts(s.0, 12000, 12000, 12000, 12000);
-        let c = ok(WinHttpConnect(s.0, host, 443, 0))?;
-        let r = ok(WinHttpOpenRequest(c.0, w!("GET"), path, None, None, std::ptr::null(), WINHTTP_FLAG_SECURE))?;
-        WinHttpSendRequest(r.0, None, None, 0, 0, 0).map_err(|_| offline(()))?;
-        WinHttpReceiveResponse(r.0, std::ptr::null_mut()).map_err(|_| offline(()))?;
-        let (mut code, mut n) = (0u32, 4u32);
-        let _ = WinHttpQueryHeaders(
-            r.0,
-            WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
-            None,
-            Some((&mut code as *mut u32).cast()),
-            &mut n,
-            std::ptr::null_mut(),
-        );
-        if code != 200 {
-            return Err(format!("GitHub answered with error {code}."));
-        }
-        let mut out = vec![];
-        let mut buf = [0u8; 8192];
-        loop {
-            let mut n = 0;
-            WinHttpReadData(r.0, buf.as_mut_ptr().cast(), buf.len() as u32, &mut n).map_err(|_| offline(()))?;
-            if n == 0 || out.len() > 4 << 20 {
-                return Ok(out);
-            }
-            out.extend(&buf[..n as usize]);
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -506,19 +432,6 @@ mod tests {
         assert_eq!(place(at(-1000, 100), 400, 500, 8, work), (-1000, 128));
         assert_eq!(place(at(-50, 800), 400, 500, 8, work).0, -400);
         assert_eq!(place(at(-1000, 400), 400, 700, 8, work).1, 340);
-    }
-
-    #[test]
-    fn updates_compare_versions_and_pick_the_installer() {
-        let j = br#"{"tag_name":"v2.10.0","html_url":"https://github.com/lucaboox/ClipGrade/releases/tag/v2.10.0","assets":[{"name":"notes.txt","browser_download_url":"https://github.com/lucaboox/ClipGrade/releases/download/v2.10.0/notes.txt"},{"name":"ClipGrade-Setup.exe","browser_download_url":"https://github.com/lucaboox/ClipGrade/releases/download/v2.10.0/ClipGrade-Setup.exe"}]}"#;
-        let r = parse_release(j, "2.9.3").unwrap().unwrap();
-        assert_eq!(r.version, "2.10.0");
-        assert!(r.url.ends_with("ClipGrade-Setup.exe"));
-        assert!(parse_release(j, "2.10.0").unwrap().is_none());
-        assert!(parse_release(j, "3.0.0").unwrap().is_none());
-        assert!(parse_release(b"<html>", "1.0.0").is_err());
-        let evil = br#"{"tag_name":"v9.0.0","assets":[{"name":"a.exe","browser_download_url":"https://evil.example/a.exe"}]}"#;
-        assert_eq!(parse_release(evil, "1.0.0").unwrap().unwrap().url, RELEASES);
     }
 
     /// The decisions behind Win+V and typing, without pressing any real keys.
@@ -563,7 +476,7 @@ mod tests {
     /// Touches the real system for a moment (sends no input). Run with `--ignored`.
     #[test]
     #[ignore]
-    fn real_hotkey_hooks_and_update_check() {
+    fn real_hotkey_and_hooks() {
         unsafe {
             RegisterHotKey(None, 1, MOD_CONTROL | MOD_ALT | MOD_SHIFT, VK_F23.0 as u32).expect("register");
             assert!(RegisterHotKey(None, 2, MOD_CONTROL | MOD_ALT | MOD_SHIFT, VK_F23.0 as u32).is_err(), "taken shortcuts are refused");
@@ -576,8 +489,6 @@ mod tests {
             sync_hook(&mut mouse, false, WH_MOUSE_LL, on_mouse);
             assert!(ok && kb.is_none() && mouse.is_none());
         }
-        let r = check_updates().expect("GitHub answers");
-        println!("newer release: {:?}", r.map(|r| r.version));
     }
 
     #[test]

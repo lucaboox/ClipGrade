@@ -143,8 +143,8 @@ pub fn for_entry(e: &Entry, tags: &[TagDef], can_paste: bool) -> Vec<Item> {
     v
 }
 
-pub fn for_tray(boot: bool) -> Vec<Item> {
-    vec![
+pub fn for_tray(boot: bool, update: Option<&str>) -> Vec<Item> {
+    let mut v = vec![
         item(icon::PASTE, "Show clipboard", Cmd::Show),
         separator(),
         item(icon::GEAR, "Settings…", Cmd::Open(Page::Shortcut)),
@@ -155,7 +155,11 @@ pub fn for_tray(boot: bool) -> Vec<Item> {
         Item { checked: boot, ..item("", "Start on boot", Cmd::Boot) },
         separator(),
         item(icon::EXIT, "Exit", Cmd::Exit),
-    ]
+    ];
+    if let Some(version) = update {
+        v.splice(0..0, [item(icon::DOWNLOAD, &format!("Update to {version}…"), Cmd::Open(Page::About)), separator()]);
+    }
+    v
 }
 
 pub fn for_themes(s: &Settings) -> Vec<Item> {
@@ -178,7 +182,7 @@ mod tests {
 
     #[test]
     fn arrows_skip_separators_and_wrap() {
-        let mut l = Level::new(for_tray(false));
+        let mut l = Level::new(for_tray(false, None));
         l.scroll.layout(rect(0.0, 0.0, 200.0, 400.0), 300.0);
         l.step(1);
         assert_eq!(l.sel, Some(0));

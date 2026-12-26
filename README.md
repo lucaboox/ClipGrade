@@ -57,7 +57,14 @@ Exit. Double-click it to open the clipboard.
   copies an item without pasting.
 - **Tags:** add, recolor and delete tags. Deleting a tag takes it off its items and
   keeps the items.
-- **About:** version, update check and your data folder.
+- **About:** version, updates and your data folder.
+
+## Updates
+
+ClipGrade looks for a new version once a day and shows a notification when there
+is one. Choose **Update now** under **About**: it downloads the installer, checks it
+against the SHA-256 that GitHub lists for the file, installs it and opens again.
+Windows asks for permission each time, because ClipGrade is installed for all users.
 
 ## Good to know
 
@@ -69,7 +76,8 @@ Exit. Double-click it to open the clipboard.
   `Ctrl+V`, like other clipboard managers. To be safe, turn on **Pause in
   fullscreen apps** or exit ClipGrade before playing.
 - **Privacy:** your clipboard never leaves your computer. ClipGrade only goes
-  online when you check for updates, which asks GitHub for the latest release.
+  online to ask GitHub for the latest release, once a day or when you check yourself.
+  You can turn the daily check off under **About**.
 
 ## Where data is stored
 
@@ -102,7 +110,8 @@ The program is `rust\target\release\ClipGrade.exe`. To make the installer, open
 | `ui.rs`, `gfx.rs` | Shared controls and drawing (Direct2D) |
 | `model.rs` | Items, settings, themes and saving |
 | `clip.rs`, `img.rs` | Clipboard and image formats |
-| `sys.rs` | Hooks, pasting, monitors, updates |
+| `sys.rs` | Hooks, pasting, monitors |
+| `update.rs` | Finding and installing new versions |
 | `shots.rs` | Draws the README screenshots |
 
 The C# source of version 1.x is still in the root of this repository.

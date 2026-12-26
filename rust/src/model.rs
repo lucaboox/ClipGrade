@@ -162,6 +162,11 @@ pub struct Settings {
     pub selected_theme: String,
     pub custom_themes: Vec<NamedTheme>,
     pub tags: Vec<TagDef>,
+    pub check_updates: bool,
+    /// When GitHub last answered, in Unix seconds.
+    pub last_update_check: i64,
+    /// Newest version the user has already been told about.
+    pub notified_version: String,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -173,11 +178,18 @@ impl Default for Settings {
             selected_theme: "Dark".into(),
             custom_themes: vec![],
             tags: vec![],
+            check_updates: true,
+            last_update_check: 0,
+            notified_version: String::new(),
         }
     }
 }
 
 impl Settings {
+    /// Once a day. A clock that was set back counts as due.
+    pub fn update_check_due(&self, now: i64) -> bool {
+        self.check_updates && (now - self.last_update_check).abs() >= 86400
+    }
     pub fn is_builtin(name: &str) -> bool {
         name == "Dark" || name == "Light"
     }
@@ -325,7 +337,8 @@ pub struct Store {
 impl Store {
     pub fn open(disk: Disk, max: usize, new_id: fn() -> String, now: fn() -> String) -> Self {
         let mut entries = disk.load_entries();
-        entries.sort_by(|a, b| b.is_pinned.cmp(&a.is_pinned).then_with(|| b.created_utc.cmp(&a.created_utc)));
+        // Newest first. Pins stay in date order; the Pinned tab gathers them.
+        entries.sort_by(|a, b| b.created_utc.cmp(&a.created_utc));
         let mut s = Self { entries, max, disk, new_id, now };
         if s.trim() {
             s.save();
@@ -547,8 +560,9 @@ mod tests {
         }
         let s = store(&p, 30);
         assert_eq!(s.entries.len(), 31);
-        assert_eq!(s.entries[0].text.as_deref(), Some("keep me"));
-        assert_eq!(s.entries[1].text.as_deref(), Some("junk 39"));
+        assert_eq!(s.entries[0].text.as_deref(), Some("junk 39"), "newest first, pinned or not");
+        assert_eq!(s.entries[30].text.as_deref(), Some("keep me"));
+        assert_eq!(s.visible(Filter::Pinned, ""), [30]);
     }
 
     #[test]
@@ -618,6 +632,17 @@ mod tests {
         set.upsert_tag("Work", "#222222");
         assert_eq!(set.tags.len(), 1);
         assert_eq!(set.tags[0].color, "#222222");
+    }
+
+    #[test]
+    fn updates_are_checked_once_a_day() {
+        let mut s: Settings = serde_json::from_str(r#"{"MaxHistory":50}"#).unwrap();
+        assert!(s.check_updates && s.update_check_due(1_800_000_000), "on for people coming from older versions");
+        s.last_update_check = 1_800_000_000;
+        assert!(!s.update_check_due(1_800_000_000 + 86399) && s.update_check_due(1_800_000_000 + 86400));
+        assert!(s.update_check_due(1_700_000_000));
+        s.check_updates = false;
+        assert!(!s.update_check_due(1_900_000_000));
     }
 
     #[test]
